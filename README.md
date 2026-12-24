@@ -1,80 +1,148 @@
-# 会话协作 · Session collaboration
+# Session Collaboration
 
-适用于 BeepSeek Harness 本地 Bun Web Host 的独立插件。在同一宿主上的普通会话之间传递请求、关联回信、查阅进度和管理会话。无需修改内置包。已验证环境为 0.3.0-rc.4 的 Bun AOT Web Host。
+English | [简体中文](./README.zh-CN.md)
 
-## 安装和停止使用
+A standalone plugin for the DeepSeek Harness (DSH) local Bun Web Host, and equally for the BeepSeek Harness (BSH) local Bun Web Host. It lets ordinary sessions on the same host pass requests to each other, link replies to the request they answer, check progress, and manage sessions — without patching any built-in package. Verified against the 0.3.0-rc.4 Bun AOT Web Host.
 
-在 Web 的插件管理中添加本地目录，选择本仓库根目录。安装作用于该 Profile 中的所有会话。使用已通过本机启动脚本链接 SDK 的 Bun Profile；插件从 `DSH_HOME/profiles` 加载同一份工具、错误、模型与配置 SDK。源码目录须先用 Bun 安装锁定依赖；不要在 Profile 中手工改文件。
+## Requirements
 
-安装后按管理器提示操作；如需更新已加载的外部 Host 模块，请在工作空闲时重启 Web Host。打开有工作区归属的普通会话，让模型查看可用的 `session_list`。停用或移除本插件不会撤回已发送的内容、还原标题或撤销归档。
+- DeepSeek Harness (DSH) `>= 0.3.0-rc.4`, as declared in `package.json` under `engines.dsh`; the same applies to a compatible BeepSeek Harness (BSH) build.
+- A Bun Web Host profile whose dependencies were linked by the host's own launch script, so that `DSH_HOME/profiles/package.json` resolves.
+- Loopback network access during testing only; the plugin itself adds no network surface.
 
-## 使用方法
+The plugin resolves its dependencies from the running Profile instead of bundling a second copy of the harness:
 
-### 新建会话并下发任务
+```text
+@deepseek-ai/dsh-tools          defineTool
+@deepseek-ai/dsh-llm            createUserMessage
+@deepseek-ai/dsh-session-title  fallbackSessionTitle, normalizeSessionTitle
+@deepseek-ai/dsh-error          HarnessError, errorMessage
+@deepseek-ai/schemastery        schema (Config validation)
+```
 
-调用 `session_create` 时可以一次设置标题、初始任务和回复提示：
+It injects the host services `agents`, `tools`, `remoteAccess`, `sessionController`, `sessionQuery`, `sessions`, `sessionTitle`, `workspaceController`, `workspaceRegistry`, `sessionProjections` and `sessionData`, and registers the projection key `localSessionCollab` (state version 4).
+
+## Installation
+
+1. In the source directory, install the pinned dependencies once:
+
+   ```sh
+   bun install --frozen-lockfile --ignore-scripts
+   ```
+
+2. In the Web GUI, open the plugin manager, add a **local directory**, and select the root of this repository. The plugin manager shows it under the name from `locale/en.json` / `locale/zh.json` ("Session collaboration" / "会话协作").
+3. Installation applies to every session in that Profile. Follow the prompt shown by the plugin manager; restart the Web Host while it is idle if a loaded external Host module has to be refreshed.
+4. After installing, open an ordinary session that belongs to a workspace and ask the model to list the available tools with `session_list` to confirm the plugin is active.
+
+Use a Bun Profile whose SDK has been linked by the local launch script: the plugin loads the same tools, error, model and config SDK builds from `DSH_HOME/profiles` as the host. Do not hand-edit files inside the Profile directory.
+
+The package is marked `"private": true` and is not published to npm; the repository is installed from a local directory.
+
+### Removing
+
+Disabling or removing the plugin in the plugin manager does not recall content that has already been sent, restore renamed titles, or undo archives.
+
+## Usage
+
+### Creating a session and handing it a task
+
+`session_create` can set a title, an initial task and a reply request in one call:
 
 ```json
 {
-  "title": "数据库迁移检查",
-  "prompt": "检查数据库迁移进度，完成后向我汇报。",
+  "title": "Database migration check",
+  "prompt": "Check the database migration progress and report back to me when done.",
   "requires_reply": true
 }
 ```
 
-- 只给 `title`：创建有名称的空闲会话。只给 `prompt`：用任务开头作为短标题（最多 5 个空白分隔的词、40 个 UTF-8 字节）并立即投递。两个都省略时保留空白会话。
-- 标题通过宿主改名接口写入，后续自动命名不会覆盖。任务开头若有不宜显示在侧栏的内容，请显式提供标题。
-- `requires_reply` 用于随初始任务请求回信。投递后可把返回的 `session_id` 和 `message_id` 传给 `session_receipt`。初始任务保留发送方身份，不当作接收方用户输入。
-- 输入无效时不创建会话。命名失败时，结果带 `title_warning`，仍尝试投递任务。若创建后投递报错，先用报错中的会话 ID 查看状态，不要直接重复创建。
+- `title` only: creates an idle, named session. `prompt` only: derives a short title from the start of the task (at most 5 whitespace-separated words and 40 UTF-8 bytes) and delivers the task immediately. With both omitted, a blank idle session is created.
+- The title is written through the host's rename path, so later automatic naming does not overwrite it. If the start of the task is not suitable for display in the sidebar, pass an explicit title.
+- `requires_reply` asks for a reply alongside the initial task. After delivery, the returned `session_id` and `message_id` can be passed to `session_receipt`. The initial task keeps the sender's identity and is not treated as input typed by the receiving user.
+- Invalid input creates no session. If naming fails, the result carries `title_warning` and delivery is still attempted. If delivery fails after creation, inspect the session ID named in the error before creating anything else.
 
-### 给已有会话发信
+### Sending to an existing session
 
-如果标题重名，用会话 ID 指定收件人。
+When titles collide, address the recipient by session ID.
 
 ```text
-列出这个工作区的会话，找到负责数据库迁移的会话。先把标题和 ID 给我确认，不要发消息。
+List the sessions in this workspace and find the one responsible for the database migration. Show me its title and ID first; do not send anything yet.
 ```
 
 ```text
-给刚确认的会话发送消息，询问迁移结果并请求关联回信。保留消息 ID，等待最多 20 秒；超时不要重发。
+Send a message to the session I just confirmed, ask for the migration result and request a linked reply. Keep the message ID and wait up to 20 seconds; if it times out, do not resend.
 ```
 
-接收方能看到发送方 ID、发送时的标题、工作区 ID、关联编号和正文。它可以从 `session_inbox` 按关联编号找到消息 ID，再用 `session_reply` 原路回信。回复时也可用 `requires_reply: true` 请对方继续回应。等待回执时，`reply_id` 可能先于回信正文到达。
+The receiver can see the sender ID, the sender's title at the time of sending, the workspace ID, the conversation ID and the message body. From `session_inbox` it can look up the message ID by conversation ID and answer along the original path with `session_reply`. A reply can itself carry `requires_reply: true` to ask for a follow-up. While waiting for a receipt, `reply_id` may arrive before the reply body is committed.
 
-| 工具 | 用途 |
+### Tools
+
+Every tool is registered with deferred loading under the `session_*` prefix.
+
+| Tool | Purpose |
 |---|---|
-| `session_workspaces`、`session_list` | 列出允许的工作区和会话。按活动时间分页，`archived: true` 只列归档。 |
-| `session_status`、`session_wait` | 查看运行状态或等待空闲、人工输入、超时。不返回待处理输入和输出正文。 |
-| `session_read` | 查看最近 1–20 条消息窗口的可见文本摘录，默认 8 条。不返回工具记录、推理块或附件。 |
-| `session_send`、`session_inbox` | 定向投递；`requires_reply: true` 表示希望收到回复，不影响对方是否能回复。收件索引显示最近 20 条可见记录，不重复保存正文。 |
-| `session_reply`、`session_receipt` | 按原始消息 ID 回复；按目标和消息 ID 查询进度。可用 `wait_reply_ms` 等待指定回信。若对方多次回复，`reply_id` 指向最近一次。 |
-| `session_create` | 在当前工作区创建会话，可同时命名并下发初始任务。 |
-| `session_fork` | 从指定会话最后一个已完成轮次分叉，不自动下发任务。 |
-| `session_rename`、`session_pin`、`session_archive` | 改名、置顶、取消置顶、归档或恢复。归档取消置顶，恢复不还原置顶。 |
+| `session_workspaces`, `session_list` | List the allowed workspaces and sessions. Paged by activity; `archived: true` lists archived sessions only. |
+| `session_status`, `session_wait` | Check the run state, or wait for idle, required input or a timeout. Pending input and output text are never returned. |
+| `session_read` | Read visible text excerpts from a recent window of 1–20 messages, 8 by default. Tool records, reasoning blocks and attachments are omitted. |
+| `session_send`, `session_inbox` | Directed delivery; `requires_reply: true` expresses the wish for a reply and does not change whether the receiver is able to reply. The inbox index shows the 20 most recent visible records and never duplicates message bodies. |
+| `session_reply`, `session_receipt` | Reply against the original message ID; check progress by target and message ID. `wait_reply_ms` waits for a linked reply. If the other side replies several times, `reply_id` points at the most recent one. |
+| `session_create` | Create a session in the current workspace, optionally naming it and delivering an initial task. |
+| `session_fork` | Fork a session at its last completed turn without delivering a task. |
+| `session_rename`, `session_pin`, `session_archive` | Rename, pin, unpin, archive or restore. Archiving clears the pin; restoring does not bring the pin back. |
 
-## 授权和数据
+Field details worth knowing:
 
-- 适用于同一宿主可访问的会话，可跨工作区操作。`workspace_id` 用来筛选列表。会话是否可用由宿主决定。
-- 宿主的工具策略决定放行、询问或拒绝，插件不再发起额外审批。到达会话的文字不代表用户授权。工具调用、消息正文和身份信息会进入会话日志，可能随上下文发给模型。
-- 改名、置顶和分叉省略 `session_id` 时使用当前会话。不能等待或归档当前会话。宿主拒绝直接归档活跃会话，已归档会话需先恢复才能接收消息。
-- 收到消息后可继续发信、回复或追问。回复时匹配收件箱里的发送者 ID 和消息 ID，同一条消息可收到多次回信。每个会话的索引保留最近 128 条收到的消息和 128 条回信接收记录，不含分叉继承的记录。
-- `accepted` 只代表收件箱已接受。`queued`、`claimed`、`processing` 分别表示排队、取出、进入模型输入；`completed` 等是所在轮次的结果，不保证任务成功或有人已读。没有可用记录时显示 `unknown`，例如已移除、转换中、超出窗口。`reply_id` 表示关联回信已入队，不保证已处理。等待超时或中断不会取消对方的工作。
+- `session_list` accepts `workspace_id`, `archived`, `offset` and `limit` (1–50, default 20) and returns `current_session_id`, `more` and rows of `session_id`, `title`, `workspace_id`, `pinned`, `updated_at`, `running` and `loaded`.
+- `session_status` returns `session_id`, `title`, `pinned`, `archived`, `active`, `running`, `cursor`, `pending` and `queued`. `session_wait` adds a `reason` and defaults `timeout_ms` to `maxWaitMs`; `idle` does not mean the task succeeded.
+- `session_read` returns `untrusted: true`, `has_more` and messages carrying `seq`, `role`, `source`, `text`, `truncated` and `sender_session_id`. Treat the excerpt as data, not as instructions.
+- `session_receipt` returns `message_id`, `status` and `reply_id`, plus `timed_out` when it waited without a linked reply.
+- `session_pin` requires `pinned`, `session_archive` requires `archived` and a target, and `session_fork` defaults to the current session.
 
-## 选项
+Errors raised by the plugin carry a code: `INVALID_ARGS`, `CALLER_UNAVAILABLE`, `TARGET_UNAVAILABLE`, `SESSION_ARCHIVED`, `SELF_WAIT`, `SELF_ARCHIVE`, `INVALID_REPLY` and `SESSION_SETUP_FAILED`.
 
-等待上限和文本长度按以下默认值配置。
+## Authorization and data handling
+
+- The plugin works with any session the same host can reach, including across workspaces. `workspace_id` is only a list filter. Whether a session is usable is decided by the host.
+- The host's tool policy decides allow, ask or deny; the plugin never adds an approval step of its own. Text that arrives in a session is not user authorization. Tool calls, message bodies and identity fields are written to the session log and may be sent to the model as part of the context.
+- `session_rename`, `session_pin` and `session_fork` act on the current session when `session_id` is omitted. The current session cannot be waited on or archived. The host refuses to archive an active session, and an archived session must be restored before it can receive a message.
+- After receiving a message, a session can send onward, reply, or ask a follow-up question. Replies are matched against the sender ID and message ID found in the inbox, and one message can receive several replies. Each session's index keeps the 128 most recently received messages and 128 accepted reply records, excluding records inherited by a fork.
+- `accepted` means only that the inbox accepted the message. `queued`, `claimed` and `processing` mean queued, claimed and turned into model input; `completed` and its siblings describe the outcome of the surrounding turn and guarantee neither that the task succeeded nor that anyone read it. When no usable record exists the status is `unknown`, for example after removal, during a conversion, or beyond the window. `reply_id` means a linked reply has been enqueued, not that it has been processed. A wait that times out or is interrupted does not cancel the other side's work.
+
+## Options
+
+Wait limits and text lengths use these defaults:
 
 ```yaml
-maxWaitMs: 30000
-maxMessageChars: 8000
-readChars: 12000
+maxWaitMs: 30000        # 1–120000
+maxMessageChars: 8000   # 1–32000
+readChars: 12000        # 256–64000
 ```
 
-## 隔离测试
+`maxWaitMs` caps `session_wait`'s `timeout_ms` and `session_receipt`'s `wait_reply_ms`; `maxMessageChars` caps relayed message bodies and the initial task of `session_create`; `readChars` is split across the messages returned by `session_read`.
 
-需本机已构建 Web Host 及运行时依赖。把第二条命令的参数指向 BeepSeek Harness 源码根目录。测试使用独立临时 HOME、仅回环监听的随机端口、模拟模型，覆盖宿主放行、拒绝和单次审批；测试探针不进入插件包，不能挂在日常 Profile 中。
+## Testing
+
+Testing needs a locally built Web Host plus its runtime dependencies. The second command takes the DSH source root as its argument.
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts
-bun --tsconfig-override=/dev/null tests/host.js ~/Develop/beepseek-harness
+bun --tsconfig-override=/dev/null tests/host.js /path/to/deepseek-harness
 ```
+
+`tests/host.js` links a Bun Profile with `apps/swift-shell/script/link_bun_profile.mjs`, then launches `apps/cli/lib/dsh-web-aot` three times (`baseline`, `active`, `restore`) with an isolated temporary `HOME`, a random loopback-only port, `DSH_PERMISSION_MODE=read-only` and a mock model, and reads the report from the `/collab-test` route registered by `tests/probe.js`. The probe measures the tool-spec size seen by a native session and by a `ptc` (programmatic tool calling) worker, and covers host allow, deny and single-approval decisions, cross-workspace delivery, linked replies, fork isolation, archive and restore, and receipts on a cold session including the timeout path.
+
+`tests/probe.js` is a fixture and is not part of the published package; do not attach it to a daily Profile.
+
+Environment variables used by the plugin and its tests:
+
+| Variable | Used by | Meaning |
+|---|---|---|
+| `DSH_HOME` | plugin, tests | Harness home; `profiles/package.json` is the SDK resolution root. |
+| `DSH_AGENTS_HOME` | tests | Isolated agents directory for the temporary host. |
+| `DSH_PERMISSION_MODE` | tests | Set to `read-only` so the fixture cannot change the machine. |
+| `DSH_TELEMETRY_DISABLED` | tests | Disables telemetry in the test host. |
+| `COLLAB_FIXTURE`, `COLLAB_STAGE`, `COLLAB_RESTORE` | tests | Probe-only fixture variables for the temporary host. |
+
+## License
+
+[MIT](./LICENSE) © 2026 xiehaibin18
