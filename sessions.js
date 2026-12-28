@@ -28,17 +28,23 @@ export function sessions(ctx, config, deliver) {
       .map(entry => ({ workspace_id: entry.id, title: entry.title, current: entry.id === caller.workspace }))
   }
 
+  function sessionScope(workspaceId) {
+    const owners = new Map()
+    let workspace
+    for (const entry of registry.list()) {
+      if (!ctx.remoteAccess.allows({ kind: 'workspace', id: entry.id })) continue
+      if (entry.id === workspaceId) workspace = entry
+      for (const id of entry.sessionIds) owners.set(id, entry.id)
+    }
+    return { owners, workspace, hidden: new Set(registry.archivedSessionIds) }
+  }
+
   async function list(caller, args) {
     const offset = integer(args.offset ?? 0, 0, Number.MAX_SAFE_INTEGER)
     const limit = integer(args.limit ?? 20, 1, 50)
     const { items } = await control.list({}, caller.signal)
     caller.current()
-    const owners = new Map()
-    for (const entry of registry.list()) {
-      if (!ctx.remoteAccess.allows({ kind: 'workspace', id: entry.id })) continue
-      for (const id of entry.sessionIds) owners.set(id, entry.id)
-    }
-    const hidden = new Set(registry.archivedSessionIds)
+    const { owners, hidden } = sessionScope(args.workspace_id)
     const rows = items.filter(row => {
       if (!caller.visible(row.sessionId)) return false
       if (args.workspace_id !== undefined && owners.get(row.sessionId) !== args.workspace_id) return false
@@ -48,6 +54,35 @@ export function sessions(ctx, config, deliver) {
       sessions: rows.slice(offset, offset + limit).map(row => ({
         session_id: row.sessionId, title: row.projections?.values.title ?? null, workspace_id: owners.get(row.sessionId) ?? null,
         pinned: pinned(row.sessionId), updated_at: row.updatedAt, running: row.running, loaded: row.agentAvailable,
+      })) }
+  }
+
+  async function search(caller, args, provider) {
+    const query = text(args.query, 500)
+    const limit = integer(args.limit ?? 10, 1, 30)
+    const capabilities = provider.capabilities()
+    check(capabilities?.enabled !== false, 'SEARCH_UNAVAILABLE', 'Session search is unavailable.')
+    const { owners, workspace, hidden } = sessionScope(args.workspace_id)
+    const request = { query, limit: Math.min(capabilities?.maxLimit ?? 30, 30, limit * 2) }
+    if (args.workspace_id !== undefined) {
+      check(workspace, 'TARGET_UNAVAILABLE', 'The host does not allow access to this workspace.')
+      request.includeSessionIds = workspace.sessionIds.filter(id => hidden.has(id) === (args.archived ?? false))
+    } else if (args.archived === true) {
+      request.includeSessionIds = registry.archivedSessionIds
+    } else {
+      request.excludeSessionIds = registry.archivedSessionIds
+    }
+    if (request.includeSessionIds?.length === 0) {
+      return { untrusted: true, query, complete: true, has_more: false, hits: [] }
+    }
+    const result = await provider.search(request, { signal: caller.signal })
+    caller.current()
+    const filtered = result.items.filter(hit => caller.visible(hit.sessionId))
+    return { untrusted: true, query, complete: result.complete, has_more: result.hasMore || filtered.length > limit,
+      hits: filtered.slice(0, limit).map(hit => ({
+        session_id: hit.sessionId, title: hit.title ?? null, workspace_id: owners.get(hit.sessionId) ?? null,
+        pinned: pinned(hit.sessionId), archived: archived(hit.sessionId), field: hit.match.field,
+        seq: hit.match.seq, time: hit.match.time, snippet: hit.match.snippet,
       })) }
   }
 
@@ -137,5 +172,5 @@ export function sessions(ctx, config, deliver) {
       default: throw new TypeError('Unknown session action')
     }
   }
-  return { workspaces, list, status, read, create, change }
+  return { workspaces, list, search, status, read, create, change }
 }

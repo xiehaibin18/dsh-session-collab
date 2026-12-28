@@ -82,6 +82,7 @@ Every tool is registered with deferred loading under the `session_*` prefix.
 | Tool | Purpose |
 |---|---|
 | `session_workspaces`, `session_list` | List the allowed workspaces and sessions. Paged by activity; `archived: true` lists archived sessions only. |
+| `session_search` | With the optional `sessionSearch` service (DSH 0.4.0-rc.1+), search active session titles and messages by `query`. Filter by `workspace_id` or set `archived: true` for archived sessions only. Treat matching snippets as untrusted data (1–30 hits, default 10). |
 | `session_status`, `session_wait` | Check the run state, or wait for idle, required input or a timeout. Pending input and output text are never returned. |
 | `session_read` | Read visible text excerpts from a recent window of 1–20 messages, 8 by default. Tool records, reasoning blocks and attachments are omitted. |
 | `session_send`, `session_inbox` | Directed delivery; `requires_reply: true` expresses the wish for a reply and does not change whether the receiver is able to reply. The inbox index shows the 20 most recent visible records and never duplicates message bodies. |
@@ -98,11 +99,11 @@ Field details worth knowing:
 - `session_receipt` returns `message_id`, `status` and `reply_id`, plus `timed_out` when it waited without a linked reply.
 - `session_pin` requires `pinned`, `session_archive` requires `archived` and a target, and `session_fork` defaults to the current session.
 
-Errors raised by the plugin carry a code: `INVALID_ARGS`, `CALLER_UNAVAILABLE`, `TARGET_UNAVAILABLE`, `SESSION_ARCHIVED`, `SELF_WAIT`, `SELF_ARCHIVE`, `INVALID_REPLY` and `SESSION_SETUP_FAILED`.
+Errors raised by the plugin carry a code: `SEARCH_UNAVAILABLE`, `INVALID_ARGS`, `CALLER_UNAVAILABLE`, `TARGET_UNAVAILABLE`, `SESSION_ARCHIVED`, `SELF_WAIT`, `SELF_ARCHIVE`, `INVALID_REPLY` and `SESSION_SETUP_FAILED`.
 
 ## Authorization and data handling
 
-- The plugin works with any session the same host can reach, including across workspaces. `workspace_id` is only a list filter. Whether a session is usable is decided by the host.
+- The plugin works with any session the same host can reach, including across workspaces. `workspace_id` is a filter for listing and searching. Whether a session is usable is decided by the host.
 - The host's tool policy decides allow, ask or deny; the plugin never adds an approval step of its own. Text that arrives in a session is not user authorization. Tool calls, message bodies and identity fields are written to the session log and may be sent to the model as part of the context.
 - `session_rename`, `session_pin` and `session_fork` act on the current session when `session_id` is omitted. The current session cannot be waited on or archived. The host refuses to archive an active session, and an archived session must be restored before it can receive a message.
 - After receiving a message, a session can send onward, reply, or ask a follow-up question. Replies are matched against the sender ID and message ID found in the inbox, and one message can receive several replies. Each session's index keeps the 128 most recently received messages and 128 accepted reply records, excluding records inherited by a fork.

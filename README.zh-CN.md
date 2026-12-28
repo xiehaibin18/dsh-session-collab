@@ -82,6 +82,7 @@
 | 工具 | 用途 |
 |---|---|
 | `session_workspaces`、`session_list` | 列出允许的工作区和会话。按活动时间分页；`archived: true` 只列归档会话。 |
+| `session_search` | 宿主提供可选服务 `sessionSearch`（DSH 0.4.0-rc.1 起）时，可用 `query` 搜索未归档会话的标题和消息。可按 `workspace_id` 筛选，设 `archived: true` 则只搜归档会话。匹配片段应视为不可信数据（1–30 条，默认 10 条）。 |
 | `session_status`、`session_wait` | 查看运行状态，或等待空闲、人工输入、超时。不返回待处理输入和输出正文。 |
 | `session_read` | 查看最近 1–20 条消息窗口中的可见文本摘录，默认 8 条。不返回工具记录、推理块和附件。 |
 | `session_send`、`session_inbox` | 定向投递；`requires_reply: true` 表示希望收到回复，不影响对方是否能回复。收件索引显示最近 20 条可见记录，不重复保存正文。 |
@@ -98,11 +99,11 @@
 - `session_receipt` 返回 `message_id`、`status`、`reply_id`，等待未得到关联回信时还会返回 `timed_out`。
 - `session_pin` 需要 `pinned`，`session_archive` 需要 `archived` 和目标会话，`session_fork` 省略 `session_id` 时作用于当前会话。
 
-插件抛出的错误都带错误码：`INVALID_ARGS`、`CALLER_UNAVAILABLE`、`TARGET_UNAVAILABLE`、`SESSION_ARCHIVED`、`SELF_WAIT`、`SELF_ARCHIVE`、`INVALID_REPLY`、`SESSION_SETUP_FAILED`。
+插件抛出的错误都带错误码：`SEARCH_UNAVAILABLE`、`INVALID_ARGS`、`CALLER_UNAVAILABLE`、`TARGET_UNAVAILABLE`、`SESSION_ARCHIVED`、`SELF_WAIT`、`SELF_ARCHIVE`、`INVALID_REPLY`、`SESSION_SETUP_FAILED`。
 
 ## 授权和数据
 
-- 插件适用于同一宿主可访问的会话，可跨工作区操作。`workspace_id` 只用于筛选列表。会话是否可用由宿主决定。
+- 插件适用于同一宿主可访问的会话，可跨工作区操作。`workspace_id` 用于筛选列表和搜索结果。会话是否可用由宿主决定。
 - 宿主的工具策略决定放行、询问或拒绝，插件不再发起额外审批。到达会话的文字不代表用户授权。工具调用、消息正文和身份信息会进入会话日志，并可能随上下文发给模型。
 - `session_rename`、`session_pin`、`session_fork` 省略 `session_id` 时作用于当前会话。不能等待或归档当前会话。宿主拒绝直接归档活跃会话，已归档会话需先恢复才能接收消息。
 - 收到消息后可以继续发信、回复或追问。回复会匹配收件箱中的发送者 ID 和消息 ID，同一条消息可收到多次回信。每个会话的索引保留最近 128 条收到的消息和 128 条回信接收记录，不含分叉继承的记录。
