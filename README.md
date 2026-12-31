@@ -7,7 +7,7 @@ A standalone plugin for the DeepSeek Harness (DSH) local Bun Web Host, and equal
 ## Requirements
 
 - DeepSeek Harness (DSH) `>= 0.3.0-rc.4`, as declared in `package.json` under `engines.dsh`; the same applies to a compatible BeepSeek Harness (BSH) build.
-- A Bun Web Host profile whose dependencies were linked by the host's own launch script, so that `DSH_HOME/profiles/package.json` resolves.
+- A Bun Web Host profile whose `@deepseek-ai/*` peer SDK packages are resolved by the host runtime (or deduplicated into the host's Bun AOT binary in Profile Tight-AOT mode).
 - Loopback network access during testing only; the plugin itself adds no network surface.
 
 The plugin resolves its dependencies from the running Profile instead of bundling a second copy of the harness:
@@ -34,7 +34,7 @@ It injects the host services `agents`, `tools`, `remoteAccess`, `sessionControll
 3. Installation applies to every session in that Profile. Follow the prompt shown by the plugin manager; restart the Web Host while it is idle if a loaded external Host module has to be refreshed.
 4. After installing, open an ordinary session that belongs to a workspace and ask the model to list the available tools with `session_list` to confirm the plugin is active.
 
-Use a Bun Profile whose SDK has been linked by the local launch script: the plugin loads the same tools, error, model and config SDK builds from `DSH_HOME/profiles` as the host. Do not hand-edit files inside the Profile directory.
+Use a Bun Web Host profile whose `@deepseek-ai/*` peer SDK packages are provided by the host (in Bun JIT, AOT-thin, or Profile Tight-AOT mode). Do not hand-edit files inside the Profile directory.
 
 The package is marked `"private": true` and is not published to npm; the repository is installed from a local directory.
 
@@ -130,7 +130,7 @@ bun install --frozen-lockfile --ignore-scripts
 bun --tsconfig-override=/dev/null tests/host.js /path/to/deepseek-harness
 ```
 
-`tests/host.js` links a Bun Profile with `apps/swift-shell/script/link_bun_profile.mjs`, then launches `apps/cli/lib/dsh-web-aot` three times (`baseline`, `active`, `restore`) with an isolated temporary `HOME`, a random loopback-only port, `DSH_PERMISSION_MODE=read-only` and a mock model, and reads the report from the `/collab-test` route registered by `tests/probe.js`. The probe measures the tool-spec size seen by a native session and by a `ptc` (programmatic tool calling) worker, and covers host allow, deny and single-approval decisions, cross-workspace delivery, linked replies, fork isolation, archive and restore, and receipts on a cold session including the timeout path.
+`tests/host.js` links a Bun Profile with `apps/swift-shell/script/link_bun_profile.mjs`, then launches `apps/cli/lib/dsh-web-aot` three times (`baseline`, `active`, `restore`) with an isolated temporary `HOME`, a random loopback-only port, `DSH_PERMISSION_MODE=read-only` and a mock model, and reads the report from the `/collab-test` route registered by `tests/probe.js`. Because `tests/host.js` uses a disposable `DSH_HOME`, `apps/cli/lib/dsh-web-aot` must be a **thin** AOT binary (`bun scripts/build-aot-web-host.ts --thin`) rather than a Profile Tight-AOT binary bound to a daily profile. The probe measures the tool-spec size seen by a native session and by a `ptc` (programmatic tool calling) worker, and covers host allow, deny and single-approval decisions, cross-workspace delivery, linked replies, fork isolation, archive and restore, and receipts on a cold session including the timeout path.
 
 `tests/probe.js` is a fixture and is not part of the published package; do not attach it to a daily Profile.
 
@@ -138,7 +138,7 @@ Environment variables used by the plugin and its tests:
 
 | Variable | Used by | Meaning |
 |---|---|---|
-| `DSH_HOME` | plugin, tests | Harness home; `profiles/package.json` is the SDK resolution root. |
+| `DSH_HOME` | plugin, tests | Harness home used by the host and runtime tests. |
 | `DSH_AGENTS_HOME` | tests | Isolated agents directory for the temporary host. |
 | `DSH_PERMISSION_MODE` | tests | Set to `read-only` so the fixture cannot change the machine. |
 | `DSH_TELEMETRY_DISABLED` | tests | Disables telemetry in the test host. |

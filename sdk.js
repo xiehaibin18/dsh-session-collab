@@ -1,14 +1,13 @@
-import { createRequire } from 'node:module'
-import { join } from 'node:path'
+import { HarnessError, errorMessage } from '@deepseek-ai/dsh-error'
+import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import { fallbackSessionTitle, normalizeSessionTitle } from '@deepseek-ai/dsh-session-title'
+import { defineTool } from '@deepseek-ai/dsh-tools'
+import * as schemaModule from '@deepseek-ai/schemastery'
 
-// Load the same built SDK as the Bun Web Host, not a second copy of Cordis.
-const sdk = createRequire(join(process.env.DSH_HOME, 'profiles', 'package.json'))
-export const { defineTool } = sdk('@deepseek-ai/dsh-tools')
-export const { createUserMessage } = sdk('@deepseek-ai/dsh-llm')
-export const { fallbackSessionTitle, normalizeSessionTitle } = sdk('@deepseek-ai/dsh-session-title')
-const { HarnessError, errorMessage } = sdk('@deepseek-ai/dsh-error')
-export { errorMessage }
-const schemaModule = sdk('@deepseek-ai/schemastery')
+// Static imports keep the plugin on the host's own SDK build: the Bun Web Host deduplicates them
+// in a thin Profile, and the AOT binary resolves them to the compiled-in modules instead of a disk copy.
+export { createUserMessage, defineTool, errorMessage, fallbackSessionTitle, normalizeSessionTitle }
+
 export const schema = schemaModule.default ?? schemaModule
 
 export class CollaborationError extends HarnessError {}

@@ -7,7 +7,7 @@
 ## 环境要求
 
 - DeepSeek Harness（DSH）`>= 0.3.0-rc.4`，见 `package.json` 的 `engines.dsh`；兼容的 BeepSeek Harness（BSH）版本同样适用。
-- 已由宿主自带启动脚本链接过依赖的 Bun Web Host Profile，使 `DSH_HOME/profiles/package.json` 可以解析。
+- 由宿主提供 `@deepseek-ai/*` peer SDK 的 Bun Web Host Profile（兼容 Bun JIT、AOT-thin 与 Profile Tight-AOT）。
 - 只有测试过程需要回环网络访问；插件本身不增加任何网络接口。
 
 插件从正在运行的 Profile 解析依赖，不再打包一份宿主副本：
@@ -34,7 +34,7 @@
 3. 安装作用于该 Profile 中的所有会话。按插件管理器提示操作；如需更新已加载的外部 Host 模块，请在空闲时重启 Web Host。
 4. 安装后打开有工作区归属的普通会话，让模型调用 `session_list` 查看可用工具，即可确认插件已生效。
 
-请使用已通过本机启动脚本链接 SDK 的 Bun Profile：插件与宿主从 `DSH_HOME/profiles` 加载同一份工具、错误、模型与配置 SDK。不要在 Profile 目录中手工改文件。
+请使用由宿主统一提供 `@deepseek-ai/*` peer SDK 的 Bun Profile（在 Bun JIT、AOT-thin 与 Profile Tight-AOT 模式下均通过标准静态 ESM 导入与宿主共享同一份 SDK）。不要在 Profile 目录中手工改文件。
 
 包已标记 `"private": true`，不发布到 npm，只能从本地目录安装。
 
@@ -130,7 +130,7 @@ bun install --frozen-lockfile --ignore-scripts
 bun --tsconfig-override=/dev/null tests/host.js /path/to/deepseek-harness
 ```
 
-`tests/host.js` 先用 `apps/swift-shell/script/link_bun_profile.mjs` 链接 Bun Profile，再以独立临时 `HOME`、仅回环监听的随机端口、`DSH_PERMISSION_MODE=read-only` 和模拟模型启动 `apps/cli/lib/dsh-web-aot` 三次（`baseline`、`active`、`restore`），并从 `tests/probe.js` 注册的 `/collab-test` 路由读取报告。探针测量原生会话与 `ptc`（程序化工具调用）工作会话各自看到的工具规格大小，并覆盖宿主放行、拒绝和单次审批，跨工作区投递、关联回信、分叉隔离、归档与恢复，以及冷会话回执（含超时路径）。
+`tests/host.js` 先用 `apps/swift-shell/script/link_bun_profile.mjs` 链接 Bun Profile，再以独立临时 `HOME`、仅回环监听的随机端口、`DSH_PERMISSION_MODE=read-only` 和模拟模型启动 `apps/cli/lib/dsh-web-aot` 三次（`baseline`、`active`、`restore`），并从 `tests/probe.js` 注册的 `/collab-test` 路由读取报告。由于 `tests/host.js` 使用临时隔离的 `DSH_HOME`，运行前需确保 `apps/cli/lib/dsh-web-aot` 是 **thin** AOT 产物（`bun scripts/build-aot-web-host.ts --thin`），而不是绑定了日常 profile 的 Tight AOT 产物。探针测量原生会话与 `ptc`（程序化工具调用）工作会话各自看到的工具规格大小，并覆盖宿主放行、拒绝和单次审批，跨工作区投递、关联回信、分叉隔离、归档与恢复，以及冷会话回执（含超时路径）。
 
 `tests/probe.js` 是测试夹具，不进入插件包，不要挂在日常 Profile 中。
 
@@ -138,7 +138,7 @@ bun --tsconfig-override=/dev/null tests/host.js /path/to/deepseek-harness
 
 | 变量 | 使用者 | 含义 |
 |---|---|---|
-| `DSH_HOME` | 插件、测试 | 宿主主目录；`profiles/package.json` 是 SDK 解析根。 |
+| `DSH_HOME` | 插件、测试 | 宿主主目录。 |
 | `DSH_AGENTS_HOME` | 测试 | 临时宿主的独立 agents 目录。 |
 | `DSH_PERMISSION_MODE` | 测试 | 设为 `read-only`，避免夹具改动本机。 |
 | `DSH_TELEMETRY_DISABLED` | 测试 | 关闭测试宿主的遥测。 |
